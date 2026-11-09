@@ -391,7 +391,7 @@ label.f{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:60
 .r.qbar{display:flex;gap:8px;flex:none;flex-wrap:nowrap;align-items:stretch;width:100%}.qbar>#shopQ{flex:1 1 auto;min-width:0;width:auto}.qbar>.sdayw{flex:0 0 50px;min-height:48px;overflow:hidden}.sdayw{position:relative;flex:none;width:48px;display:grid;place-items:center;border:1.5px solid var(--line);border-radius:12px;font-size:20px;background:var(--surface)}
 .sdayw .sday{position:absolute;inset:0;opacity:0;width:100%;height:100%;padding:0;border:0}.sdayw:has(.on){border-color:var(--me);background:var(--a-soft)}
 .sday-h{display:flex;align-items:center;justify-content:space-between;gap:8px}.dtrip{text-align:left;color:inherit;width:100%;display:flex;flex-direction:column;gap:6px}.sline-h{display:flex;justify-content:space-between;gap:8px}.sline span:last-child{color:var(--ink);font-weight:600}
-.sbest{color:var(--b)!important;font-weight:600}
+.sbest{color:var(--b)!important;font-weight:600}.stop{color:var(--warn)!important;font-weight:600}
 .tqty{flex:none;width:74px;min-height:38px;padding:6px 3px;text-align:center;color:var(--amt);background:var(--amt-soft);border-color:transparent;font-weight:600}
 .tprice{flex:none;width:76px;min-height:38px;padding:6px 10px;text-align:right;color:var(--cash);background:var(--cash-soft);border-color:transparent;font-weight:600}.tqty::placeholder,.tprice::placeholder{color:var(--muted);font-weight:400;opacity:.8}
 .bdate{flex:none;width:auto;min-height:36px;padding:5px 8px;border-radius:10px;border:1.5px solid var(--line);background:var(--surface);font-size:14px;color:var(--ink)}
@@ -410,7 +410,7 @@ label.f{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:60
 .cyphase{font-weight:700;font-size:15px}
 .chip.cytag{padding:4px 10px;font-size:12.5px}
 .cyban{flex-direction:column;align-items:stretch;flex-wrap:nowrap}.cyban>p{flex:none}.cyban .wrow{display:flex;align-items:center;gap:8px;font-size:14px}.cyban .wrow span:first-child{flex:1;min-width:0}
-.cyban>.btn{align-self:flex-start}
+.cyban .cyhead{display:flex;align-items:center;gap:10px}.cyban .cyhead p{flex:1;min-width:0;margin:0}.cyban .cyhead .btn{flex:none}
 .privtog{align-self:flex-start;display:flex;flex-direction:column;align-items:flex-start;gap:1px;font-size:14px;font-weight:600;color:var(--muted);padding:2px 0}
 .privtog small{font-size:12px;font-weight:500;opacity:.8}
 .privtog[aria-pressed="true"]{color:var(--ink)}
@@ -1079,9 +1079,9 @@ function wishRows(w){const all=[...(w.dont||[]),...wishTodo(w)];
 function cycleBanner(){const o=other(ui.me),ws=wishesToday(o).filter(wishOpen),sd=S.share[o],st=sd&&sd.level!=='off'?shareStatus(sd):null,show=st&&(st.inP||(st.soon!=null&&st.soon<=3&&st.soon>=0));
   const m=sd&&sd.level==='feel'&&sd.mood&&sd.mood.date===today()?sd.mood:null,ag=m&&m.agla&&AGLAS.find(x=>x[0]===m.agla);
   if(!ws.length&&!show&&!ag)return null;
-  return el('div',{class:'note with cyban'},el('p',{},el('strong',{text:'🫶 '+name(o)+' today'}),show?' · '+cycleLine(st,o).replace(name(o)+"'s ",'').replace(name(o)+' is on ','').replace('her period','period'):'',ag?' · '+ag[1]+' '+ag[2]:''),
-    ...ws.flatMap(wishRows),
-    el('button',{class:'btn ghost small',text:'More',onclick:()=>go('cycle')}));}
+  return el('div',{class:'note with cyban'},el('div',{class:'cyhead'},el('p',{},el('strong',{text:'🫶 '+name(o)+' today'}),show?' · '+cycleLine(st,o).replace(name(o)+"'s ",'').replace(name(o)+' is on ','').replace('her period','period'):'',ag?' · '+ag[1]+' '+ag[2]:''),
+    el('button',{class:'btn ghost small',text:'More',onclick:()=>go('cycle')})),
+    ...ws.flatMap(wishRows));}
 // Your own breaks on your Schedule day. The partner's never show here; theirs are on Activity if they shared them.
 function myBreaks(day){const l=Object.values(S.breaks).filter(b=>b.who===ui.me&&ymd(new Date(b.start))===day).sort((x,y)=>x.start-y.start);
   if(!l.length)return null;
@@ -1470,10 +1470,11 @@ function searchResults(){const q=(ui.shopQ||'').trim().toLowerCase();if(!q&&ui.s
   return groups.map(l=>{const last=l[0],pr=l.find(p=>p.price);
     // Comparable price: per kg / litre when the amount says so, otherwise per piece. Purchases without a price are skipped.
     const cmp=p=>{if(!p.price)return null;if(p.up)return p.up;const a=parseAmt(p.qty);return !a||a.unit==='pc'?{per:p.price/(a?a.n:1),unit:'each'}:null;};
-    const ups=l.map(p=>Object.assign({},p,{c:cmp(p)})).filter(p=>p.c),u0=ups.length?ups[0].c.unit:null,same=ups.filter(p=>p.c.unit===u0),best0=same.length>1?same.reduce((a,b)=>b.c.per<a.c.per?b:a):null,best=best0&&Object.assign({},best0,{up:best0.c}),regs=same.filter(p=>!p.sale),reg0=best0&&best0.sale&&regs.length?regs.reduce((a,b)=>b.c.per<a.c.per?b:a):null;
+    const ups=l.map(p=>Object.assign({},p,{c:cmp(p)})).filter(p=>p.c),u0=ups.length?ups[0].c.unit:null,same=ups.filter(p=>p.c.unit===u0),best0=same.length>1?same.reduce((a,b)=>b.c.per<a.c.per?b:a):null,best=best0&&Object.assign({},best0,{up:best0.c}),regs=same.filter(p=>!p.sale),top0=best0?same.reduce((a,b)=>b.c.per>a.c.per?b:a):null,reg0=best0&&best0.sale&&regs.length?regs.reduce((a,b)=>b.c.per<a.c.per?b:a):null;
     return el('div',{class:'sgroup'},el('div',{class:'shead'},el('div',{},el('b',{text:last.text}),el('small',{text:'last bought '+boughtAgo(last.at)+(pr?' · '+eur(pr.price):'')+(pr&&pr.up?' ('+upLabel(pr.up)+')':'')+' · '+l.length+(l.length===1?' time':' times')}),
         best?el('small',{class:'sbest',text:'Cheapest: '+upLabel(best.up)+(best.store?' at '+best.store:'')+(best.brand?' · '+best.brand:'')+(best.sale?' 🏷️ on sale':'')+', '+boughtAgo(best.at)}):null,
-        reg0?el('small',{text:'Cheapest regular price: '+upLabel(reg0.c)+(reg0.store?' at '+reg0.store:'')+(reg0.brand?' · '+reg0.brand:'')}):null),
+        reg0?el('small',{text:'Cheapest regular price: '+upLabel(reg0.c)+(reg0.store?' at '+reg0.store:'')+(reg0.brand?' · '+reg0.brand:'')}):null,
+        top0&&top0.c.per>best0.c.per?el('small',{class:'stop',text:'Most expensive: '+upLabel(top0.c)+(top0.store?' at '+top0.store:'')+(top0.brand?' · '+top0.brand:'')+(top0.sale?' 🏷️ on sale':'')+', '+boughtAgo(top0.at)}):null),
         onList(last.k)?el('span',{class:'pill',text:'on the list'}):el('button',{class:'btn ghost small',text:'+ List',onclick:e=>{put('items',uid(),fresh(blank({text:last.text,kind:'shopping',owner:'both',points:5})));toast('Added '+last.text+'.');e.currentTarget.replaceWith(el('span',{class:'pill',text:'on the list'}));}})),
       el('div',{class:'slines'},l.slice(0,5).map(p=>el('button',{type:'button',class:'sline','aria-label':(p.tripId?'Open the trip: ':'Edit: ')+p.text,onclick:()=>p.tripId?openTrip(p.tripId):openEdit(p.id)},el('span',{text:fmtDay(ymd(new Date(p.at)))+(p.tripId?' ›':'')}),el('span',{text:[p.store,p.brand||null,amtLabel(p.qty)||null].filter(Boolean).join(' · ')}),el('span',{text:p.price?(p.sale?'🏷️ ':'')+eur(p.price)+(p.up?' · '+upLabel(p.up):''):''})))));});}
 // Recently bought: fix the date when something was ticked late, or put it back on the list.
