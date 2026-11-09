@@ -384,6 +384,7 @@ label.f{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:60
 .tname{flex:1;min-width:0;min-height:38px;padding:6px 10px}.tname.off{color:var(--muted);padding:6px 4px;overflow-wrap:anywhere}
 .trow .sitem.on span{text-decoration:none;color:var(--ink)}.trow .sitem:not(.on) span{color:var(--muted)}
 .trow.tadd{padding:6px 4px 4px;border-top:1px solid var(--line);margin-top:2px}.trow.tadd .field{min-height:40px;padding:8px 10px}
+.tadd{flex-direction:column;align-items:stretch;gap:6px}.taddr{display:flex;gap:6px;align-items:center}.taddr .tqty,.taddr .tprice{flex:1;width:auto;min-width:0}.taddr .btn{flex:none}.tprice.tot{width:100%;flex:none}
 .sres{display:flex;flex-direction:column;gap:8px}.sres:empty{display:none}
 .sgroup{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
 .shead{display:flex;align-items:center;gap:8px}.shead>div{flex:1;min-width:0;display:flex;flex-direction:column}.shead small{color:var(--muted);font-size:12.5px}
@@ -1296,7 +1297,16 @@ function vTodo(){
 const qclean=v=>{const t=String(v||'').trim().slice(0,20);return t?t:null;};
 const qnum=v=>{const n=parseFloat(String(v||'').replace(',','.'));return isFinite(n)&&n>0?Math.round(n*100)/100:null;};
 const eur=n=>'€'+(Math.round(n*100)/100).toFixed(2).replace(/\.00$/,'');
-const money=v=>{const n=parseFloat(String(v||'').replace(',','.').replace(/[^0-9.]/g,''));return isFinite(n)&&n>0?Math.round(n*100)/100:null;};
+// Prices may be typed as a small sum: "2x0.38", "0.38+0.42", "3*1,29". No eval: a tiny parser for + - x * / and brackets.
+function calc(v){const t=String(v||'').toLowerCase().replace(/€|eur|\s/g,'').replace(/,/g,'.').replace(/[x×]/g,'*').replace(/÷/g,'/');
+  if(!t||!/^[0-9.+\-*/()]+$/.test(t))return NaN;let i=0;
+  const num=()=>{const m=/^\d*\.?\d+|^\d+\.?/.exec(t.slice(i));if(!m)throw 0;i+=m[0].length;return parseFloat(m[0]);};
+  const atom=()=>{if(t[i]==='('){i++;const r=sum();if(t[i++]!==')')throw 0;return r;}if(t[i]==='-'){i++;return -atom();}return num();};
+  const prod=()=>{let r=atom();while(t[i]==='*'||t[i]==='/'){const o=t[i++],b=atom();r=o==='*'?r*b:r/b;}return r;};
+  const sum=()=>{let r=prod();while(t[i]==='+'||t[i]==='-'){const o=t[i++],b=prod();r=o==='+'?r+b:r-b;}return r;};
+  try{const r=sum();return i===t.length?r:NaN;}catch(e){return NaN;}}
+const money=v=>{const n=calc(v);return isFinite(n)&&n>0?Math.round(n*100)/100:null;};
+const isSum=v=>/[+*/x×-]/i.test(String(v||'').trim().replace(/^-/,''));
 const lastPrice=text=>{const k=text.trim().toLowerCase();let at=0,pr=null;for(const it of items())if(it.kind==='shopping'&&it.done&&it.price&&(boughtAt(it)||0)>at&&it.text.trim().toLowerCase()===k){at=boughtAt(it);pr=it.price;}return pr;};
 // "Show more" for long lists: first n, then all
 function more(list,n,key){return ui[key]?list:list.slice(0,n);}
@@ -1524,31 +1534,34 @@ function drawTrip(){const box=$('tripBody'),c=tripCands(),t=TR.id&&S.trips[TR.id
     TR.sel[it.id]?el('div',{class:'tcol'},el('input',{class:'field tname',maxlength:'60','aria-label':'Name',list:'dlNames','value':TR.name[it.id]!=null?TR.name[it.id]:it.text,oninput:e=>{TR.name[it.id]=e.target.value;}}),
       ...(([bi,bs])=>[el('div',{class:'tbline'},bi,el('button',{type:'button',class:'tsale','aria-pressed':String(!!TR.sale[it.id]),'aria-label':'On sale','title':'Bought on sale',onclick:e=>{TR.sale[it.id]=!TR.sale[it.id];e.currentTarget.setAttribute('aria-pressed',String(!!TR.sale[it.id]));}},'🏷️ Sale')),bs])(brandBox(TR.name[it.id]!=null?TR.name[it.id]:it.text,()=>TR.brand[it.id],v=>{TR.brand[it.id]=v;}))):el('span',{class:'tname off',text:it.text}),
     TR.sel[it.id]?el('input',{class:'field tqty',placeholder:'Amount','aria-label':'How many '+it.text,value:TR.qty[it.id]||'',oninput:e=>{TR.qty[it.id]=e.target.value;}}):null,
-    TR.sel[it.id]?el('input',{class:'field tprice',inputmode:'decimal',placeholder:'€','aria-label':'Price of '+it.text,value:TR.price[it.id]||'',oninput:e=>{TR.price[it.id]=e.target.value;const h=$('trSum');if(h){const s2=c.filter(x=>TR.sel[x.id]).reduce((n,x)=>n+(money(TR.price[x.id])||0),0);const s3=s2+TR.extra.reduce((n,x)=>n+(money(x.price)||0),0);h.textContent=s3?'Items add up to '+eur(s3):'';}}}):null));
+    TR.sel[it.id]?el('input',{class:'field tprice',inputmode:'text',enterkeyhint:'done',autocomplete:'off',placeholder:'€','aria-label':'Price of '+it.text,value:TR.price[it.id]||'',oninput:e=>{TR.price[it.id]=e.target.value;const h=$('trSum');if(h){const s2=c.filter(x=>TR.sel[x.id]).reduce((n,x)=>n+(money(TR.price[x.id])||0),0);const s3=s2+TR.extra.reduce((n,x)=>n+(money(x.price)||0),0);h.textContent=s3?'Items add up to '+eur(s3):'';}}}):null));
   const xsum=TR.extra.reduce((n,x)=>n+(money(x.price)||0),0);
   const xrows=TR.extra.map((x,i)=>el('div',{class:'trow'},
     el('button',{type:'button',class:'sitem tbox on','aria-pressed':'true','aria-label':'Remove '+x.t,onclick:()=>{TR.extra.splice(i,1);drawTrip();}},el('i')),
     el('div',{class:'tcol'},el('input',{class:'field tname',maxlength:'60','aria-label':'Name',list:'dlNames',value:x.t,oninput:e=>{x.t=e.target.value;}}),
       ...(([bi,bs])=>[el('div',{class:'tbline'},bi,el('button',{type:'button',class:'tsale','aria-pressed':String(!!x.sale),'aria-label':'On sale',onclick:e=>{x.sale=!x.sale;e.currentTarget.setAttribute('aria-pressed',String(!!x.sale));}},'🏷️ Sale')),bs])(brandBox(x.t,()=>x.brand,v=>{x.brand=v;}))),
     el('input',{class:'field tqty',placeholder:'Amount','aria-label':'How many '+x.t,value:x.qty||'',oninput:e=>{x.qty=e.target.value;}}),
-    el('input',{class:'field tprice',inputmode:'decimal',placeholder:'€','aria-label':'Price of '+x.t,value:x.price||'',oninput:e=>{x.price=e.target.value;}})));
+    el('input',{class:'field tprice',inputmode:'text',enterkeyhint:'done',autocomplete:'off',placeholder:'€','aria-label':'Price of '+x.t,value:x.price||'',oninput:e=>{x.price=e.target.value;}})));
   const nx=el('input',{class:'field',id:'trNew',maxlength:'60',list:'dlNames',placeholder:'Something you did not tick','aria-label':'Something else you bought',style:'flex:1;min-width:0'});
-  const np=el('input',{class:'field tprice',id:'trNewP',inputmode:'decimal',placeholder:'€','aria-label':'Its price'});
-  const addX=()=>{const v=nx.value.trim();if(!v)return;TR.extra.push({t:v,price:np.value});drawTrip();setTimeout(()=>$('trNew')&&$('trNew').focus(),20);};
-  nx.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addX();}});np.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addX();}});
-  const addLine=el('div',{class:'trow tadd'},nx,np,el('button',{type:'button',class:'btn ghost small',text:'Add',onclick:addX}));
+  const np=el('input',{class:'field tprice',id:'trNewP',inputmode:'text',enterkeyhint:'done',autocomplete:'off',placeholder:'€','aria-label':'Its price'});
+  const nq=el('input',{class:'field tqty',id:'trNewQ',placeholder:'Amount','aria-label':'How many or how much',autocomplete:'off'});
+  const addX=()=>{const v=nx.value.trim();if(!v)return;const pr=np.value.trim();TR.extra.push({t:v,price:isSum(pr)&&money(pr)?String(money(pr)):pr,qty:nq.value.trim()});drawTrip();setTimeout(()=>$('trNew')&&$('trNew').focus(),20);};
+  for(const f of [nx,nq,np])f.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addX();}});
+  const addLine=el('div',{class:'trow tadd'},nx,el('div',{class:'taddr'},nq,np,el('button',{type:'button',class:'btn ghost small',text:'Add',onclick:addX})));
   const dl=(id,l)=>el('datalist',{id},l.map(v=>el('option',{value:v})));
   box.replaceChildren(...[dl('dlNames',knownNames()),dl('dlBrands',brandsFor('').all),el('h2',{text:t?'Shop trip':'Log a shop trip'}),
     el('div',{class:'r'},el('label',{class:'f'},'Shop',el('input',{class:'field',placeholder:'Rimi, Lidl…',value:TR.store,maxlength:'40',oninput:e=>TR.store=e.target.value})),
-      el('label',{class:'f'},'Total',el('input',{class:'field',inputmode:'decimal',placeholder:'€ 20',value:TR.total,oninput:e=>TR.total=e.target.value}))),
+      el('label',{class:'f'},'Total',el('input',{class:'field tprice tot',inputmode:'text',enterkeyhint:'done',autocomplete:'off',placeholder:'€ 20 or 12.5+3',value:TR.total,oninput:e=>TR.total=e.target.value}))),
     el('label',{class:'f'},'Who bought it',el('div',{class:'seg'},['a','b'].map(p=>el('button',{type:'button','aria-pressed':String(TR.who===p),text:name(p),onclick:()=>{TR.who=p;drawTrip();}})))),
     el('label',{class:'f'},'Day',el('input',{class:'field',type:'date',max:today(),value:TR.date,onchange:e=>{TR.date=e.target.value||today();drawTrip();}})),
     el('div',{class:'fl'},'What you bought, prices are optional',el('div',{class:'tlist'},rows,xrows,addLine)),
     el('p',{class:'fmeta',id:'trSum',style:'margin:0',text:sum+xsum?'Items add up to '+eur(sum+xsum):''}),
     el('p',{class:'fmeta',style:'margin:0;text-align:left',text:'Amount can be pieces (2), a weight or volume (600 g, 1.5 kg, 2 l, 330 ml) or packs (2x250 g, 6x0.5 l). With a price, the app works out the price per kg or litre so you can compare later.'}),
     el('div',{class:'acts'},el('button',{class:'btn',text:t?'Save':'Save trip',onclick:saveTrip}),t?el('button',{class:'btn ghost danger',text:'Delete',onclick:e=>twoTap(e.currentTarget,()=>delTrip(t))}):null,el('button',{class:'btn ghost',text:'Cancel',onclick:hide}))].filter(Boolean));}
+$('tripBody').addEventListener('change',e=>{const f=e.target;if(!f.classList||!f.classList.contains('tprice')||!isSum(f.value))return;const m=money(f.value);
+  if(m){f.value=String(m);f.dispatchEvent(new Event('input',{bubbles:true}));}});
 async function saveTrip(){const c=tripCands(),chosen=c.filter(it=>TR.sel[it.id]);
-  {const v=$('trNew')&&$('trNew').value.trim();if(v)TR.extra.push({t:v,price:$('trNewP').value});}
+  {const v=$('trNew')&&$('trNew').value.trim();if(v)TR.extra.push({t:v,price:$('trNewP').value,qty:$('trNewQ')?$('trNewQ').value.trim():''});}
   if(!chosen.length&&!TR.extra.length&&!money(TR.total)){toast('Pick what you bought or type the total.');return;}
   const sum=chosen.reduce((n,it)=>n+(money(TR.price[it.id])||0),0)+TR.extra.reduce((n,x)=>n+(money(x.price)||0),0),total=money(TR.total)||(sum?Math.round(sum*100)/100:null);
   const [y,m,d]=TR.date.split('-').map(Number),old=TR.id&&S.trips[TR.id];
