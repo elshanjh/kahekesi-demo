@@ -9,6 +9,7 @@ import {initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, brow
 import {initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, setDoc, updateDoc, deleteDoc,
   onSnapshot, getDoc} from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
 import {getMessaging, getToken, deleteToken, isSupported} from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-messaging.js';
+import {getFunctions, httpsCallable} from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 
 const $ = id => document.getElementById(id);
 function el(tag, attrs, ...kids) {
@@ -148,6 +149,7 @@ async function enter(user) {
   window.kkOwner = role === 'owner';
   window.kkEmail = email;
   window.kkSignOut = () => signOut(auth).then(() => location.reload(), () => location.reload());
+  if (config.scan) window.kkScan = (image, mime, names, opts) => httpsCallable(getFunctions(app, config.fnRegion || 'europe-west1'), 'scanReceipt', {timeout: 95000})({image, mime, names, style: opts && opts.style, rules: opts && opts.rules}).then(r => r.data);
   setDoc(doc(fs, 'users', uid), {email, me, updatedAt: Date.now()}, {merge: true}).catch(() => {});
   onSnapshot(doc(fs, 'config', 'main'), s => {
     const c = s.exists() ? s.data() : {};

@@ -3,6 +3,7 @@
 // the scheduled one sends "starts soon" reminders and the morning summary.
 const {onDocumentWritten, onDocumentCreated} = require('firebase-functions/v2/firestore');
 const {onSchedule} = require('firebase-functions/v2/scheduler');
+const {onCall, HttpsError} = require('firebase-functions/v2/https');
 const {setGlobalOptions, logger} = require('firebase-functions/v2');
 const {initializeApp} = require('firebase-admin/app');
 const {getFirestore} = require('firebase-admin/firestore');
@@ -158,6 +159,82 @@ exports.onReminder = onDocumentWritten('reminders/{id}', async ev => {
     if (p.by === a.who) await to([a.who], 'rem', {title: '⏰ ' + a.text, body: 'Tick it in Kahekesi when it is done.', tag: 'rem-' + id, url: '/?tab=rem'});
     else await to([a.who], 'remFrom', {title: nm(c, p.by) + ' reminds you 👉', body: a.text, tag: 'rem-' + id, url: '/?tab=rem'});
   }
+});
+
+// Reads a photo of a shop receipt with Gemini and returns the shop, day, total and items.
+// Only signed-in people on the allow list can call it. The key lives in functions/.env, written at deploy time.
+const RECEIPT_PROMPT = `You read photos of supermarket receipts, mostly from Estonia (Rimi, Coop, Maxima, Lidl, Prisma, Selver, Depo).
+Return the shop name (short, like "Rimi"), the purchase date as YYYY-MM-DD, the total paid in euros, and every product line.
+For each product: a short, clean name in English, translated from Estonian or any other language. NAMESTYLE
+Expand cut-off words, drop codes, sizes and percent signs from the name.
+the brand if it is printed, the amount as one of: a count like "2", a weight or volume like "500 g", "1.5 kg", "1 l", "330 ml", or packs like "2x250 g",
+the final price paid for that line in euros after any discount on it, and discount true if the line had a discount, sale or loyalty price.
+Put bottle deposits (pant, pandipakend) as their own line named "Bottle deposit". Leave out payment, change, VAT, loyalty points and card lines.
+Use a dot for decimals. If something is not readable, leave it out rather than guess.`;
+const RECEIPT_SCHEMA = {type: 'OBJECT', properties: {
+  store: {type: 'STRING'}, date: {type: 'STRING'}, total: {type: 'NUMBER'},
+  items: {type: 'ARRAY', items: {type: 'OBJECT', properties: {
+    name: {type: 'STRING'}, brand: {type: 'STRING'}, amount: {type: 'STRING'}, price: {type: 'NUMBER'}, discount: {type: 'BOOLEAN'}}, required: ['name']}}},
+  required: ['items']};
+exports.scanReceipt = onCall({memory: '512MiB', timeoutSeconds: 90}, async req => {
+  const email = req.auth && req.auth.token && req.auth.token.email;
+  if (!email || !(await db.doc('allow/' + email.toLowerCase()).get()).exists) throw new HttpsError('permission-denied', 'Not allowed');
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) throw new HttpsError('failed-precondition', 'no-key');
+  const {image, mime, names, style, rules} = req.data || {};
+  // The names this couple already uses, so the same product keeps the same name in their lists and reports.
+  const known = (Array.isArray(names) ? names : []).filter(n => typeof n === 'string').map(n => n.replace(/[\r\n"]/g, ' ').trim().slice(0, 40)).filter(Boolean).slice(0, 300);
+  const nameStyle = style === 'detailed'
+    ? 'Keep the variety and flavour in the name (for example "ÕUN GRANNY SMITH KG" becomes "Granny Smith apples", "Jogurt virsiku-papaia" becomes "Peach-papaya yoghurt"). Keep well-known product names that are brands as they are (like "KitKat").'
+    : 'Use the plain product type only, without flavour, variety, fat percent or size (for example "Jogurt virsiku-papaia Gefilus" becomes "Yoghurt" with brand "Gefilus", "Kolme juustu pitsa" becomes "Pizza", "ÕUN GRANNY SMITH KG" becomes "Apples"). Put the brand or maker in brand (like "Pepsi", "Gefilus", "Põltsamaa", "Nestle").';
+  const own = typeof rules === 'string' ? rules.replace(/[\r\n]+/g, ' / ').trim().slice(0, 500) : '';
+  const prompt = RECEIPT_PROMPT.replace('NAMESTYLE', nameStyle) + (own ? '\nThe household wants these naming rules. Follow them, they come before everything else about names: ' + own : '') + (known.length ? '\nThe household already uses these product names. When a line is the same kind of product, use that exact name instead of a new one: ' + known.map(n => '"' + n + '"').join(', ') + '.' : '');
+  if (typeof image !== 'string' || image.length > 9e6) throw new HttpsError('invalid-argument', 'image');
+  const body = {contents: [{parts: [{inline_data: {mime_type: /^image\/(jpeg|png|webp)$/.test(mime) ? mime : 'image/jpeg', data: image}}, {text: prompt}]}],
+    generationConfig: {temperature: 0, responseMimeType: 'application/json', responseSchema: RECEIPT_SCHEMA}};
+  // Model names change over time, so try the configured one first, then others. If Gemini rejects the strict format, ask again without it.
+  const models = [...new Set([process.env.GEMINI_MODEL, 'gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.0-flash'].filter(Boolean))];
+  const ask = async (m, strict) => {
+    const b = strict ? body : {contents: body.contents, generationConfig: {temperature: 0, responseMimeType: 'application/json'}};
+    if (!strict) b.contents = [{parts: [body.contents[0].parts[0], {text: prompt + '\nAnswer only with JSON: {"store":"","date":"YYYY-MM-DD","total":0,"items":[{"name":"","brand":"","amount":"","price":0,"discount":false}]}'}]}];
+    return fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', {
+      method: 'POST', headers: {'Content-Type': 'application/json', 'x-goog-api-key': key}, body: JSON.stringify(b)});
+  };
+  let out = null, why = 'no-model';
+  // Gemini is often briefly overloaded (503) on the free tier: wait and try again, then move on to the next model.
+  const wait = ms => new Promise(ok => setTimeout(ok, ms)), started = Date.now();
+  outer: for (const m of models) for (const strict of [true, false]) {
+    if (Date.now() - started > 70e3) break outer;
+    let r;
+    for (let tries = 0; ; tries++) {
+      try { r = await ask(m, strict); } catch (e) { why = 'network'; logger.warn('gemini fetch failed', {m, e: String(e)}); r = null; }
+      const again = !r || r.status >= 500 || r.status === 429;
+      if (!again || tries >= 2 || Date.now() - started > 60e3) break;
+      await wait(1500 * (tries + 1));
+    }
+    if (!r) continue outer;
+    if (r.status >= 500 || r.status === 429) { why = r.status === 429 ? 'busy' : 'overloaded'; logger.warn('gemini busy', {m, status: r.status}); continue outer; }
+    if (r.status === 404) { why = 'no-model'; logger.warn('gemini model missing', {m}); continue outer; }
+    if (!r.ok) {
+      const t = (await r.text()).slice(0, 600);
+      logger.warn('gemini error', {m, strict, status: r.status, t});
+      why = r.status === 429 ? 'busy' : /SERVICE_DISABLED|has not been used|is disabled/.test(t) ? 'api-off' : /API_KEY_INVALID|API key not valid/.test(t) ? 'bad-key'
+        : r.status === 403 ? 'key-blocked' : 'gemini-' + r.status;
+      if (r.status === 400 && strict) continue;
+      break outer;
+    }
+    const j = await r.json(), c = j.candidates && j.candidates[0];
+    const txt = c && c.content && c.content.parts ? c.content.parts.map(p => p.text || '').join('') : '';
+    try { out = JSON.parse(txt.replace(/^```(json)?|```$/g, '').trim()); break outer; }
+    catch (e) { why = 'unreadable'; logger.warn('gemini answer not json', {m, strict, finish: c && c.finishReason, t: txt.slice(0, 300)}); if (!strict) break outer; }
+  }
+  if (!out) throw new HttpsError('unavailable', why);
+  const num = v => { const n = Number(v); return isFinite(n) && n > 0 && n < 10000 ? Math.round(n * 100) / 100 : null; };
+  const str = (v, n) => typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, n) : '';
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(out.date || '') && new Date(out.date + 'T12:00:00Z') <= new Date(Date.now() + 864e5) ? out.date : null;
+  const items = (Array.isArray(out.items) ? out.items : []).slice(0, 120).map(x => ({
+    name: str(x.name, 60), brand: str(x.brand, 40), amount: str(x.amount, 20), price: num(x.price), discount: !!x.discount})).filter(x => x.name);
+  return {store: str(out.store, 40), date, total: num(out.total), items};
 });
 
 exports.onWish = onDocumentWritten('wishes/{id}', async ev => {

@@ -113,8 +113,13 @@ const host = site.defaultUrl ? new URL(site.defaultUrl).host.replace('.web.app',
 const conf = {apiKey: cfg.apiKey, authDomain: cfg.authDomain || PID + '.firebaseapp.com', projectId: PID, storageBucket: cfg.storageBucket,
   messagingSenderId: cfg.messagingSenderId, appId: cfg.appId};
 if (process.env.VAPID_KEY) conf.vapidKey = process.env.VAPID_KEY;
+conf.fnRegion = REGION;
+if (process.env.GEMINI_API_KEY) conf.scan = true;
 writeFileSync('public/firebase-config.js', '// Written by scripts/bootstrap.mjs at deploy time.\nexport default ' + JSON.stringify(conf, null, 2) + ';\n');
-writeFileSync('functions/.env', 'FN_REGION=' + REGION + '\n');
+const clean = v => String(v || '').replace(/[\r\n]/g, '').trim();
+writeFileSync('functions/.env', 'FN_REGION=' + REGION + '\n' +
+  (process.env.GEMINI_API_KEY ? 'GEMINI_API_KEY=' + clean(process.env.GEMINI_API_KEY) + '\n' : '') +
+  (process.env.GEMINI_MODEL ? 'GEMINI_MODEL=' + clean(process.env.GEMINI_MODEL) + '\n' : ''));
 const url = 'https://' + host;
 console.log('App URL: ' + url);
 if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `project=${PID}\nurl=${url}\n`);
