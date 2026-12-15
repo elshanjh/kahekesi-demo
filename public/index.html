@@ -377,9 +377,9 @@ label.f{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:60
 .tlist{display:flex;flex-direction:column;gap:2px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:4px}
 .trow{display:flex;align-items:center;gap:6px}.trow .sitem{flex:1;min-width:0}
 .trow .sitem.tbox{flex:none;width:auto;padding:7px 4px 7px 8px}
-.tbline{display:flex;gap:4px;align-items:center}.bsug{display:flex;flex-wrap:wrap;gap:4px}.bsug[hidden]{display:none}.bchip{font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;background:var(--both-soft);color:var(--both);font-style:italic}.bchip::before{content:'↺ ';font-style:normal}.tbline .tbrand{flex:1;min-width:0}
+.tbline{display:flex;gap:4px;align-items:center}.bsug{display:flex;flex-wrap:wrap;gap:4px}.bsug[hidden]{display:none}.bchip{font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;background:var(--sunk);color:var(--muted);border:1px solid var(--div)}.bchip::before{content:'↺ ';font-style:normal}.tbline .tbrand{flex:1;min-width:0}
 .tsale{flex:none;font-size:12px;font-weight:600;padding:4px 8px;border-radius:999px;border:1.5px solid var(--line);color:var(--muted);white-space:nowrap}.tsale[aria-pressed="true"]{background:var(--warn-soft);color:var(--warn);border-color:var(--warn)}
-.tcol{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;padding:3px 0}.tbrand{min-height:30px;padding:3px 10px;font-size:13px;font-style:italic;color:var(--both);background:var(--both-soft);border-color:transparent}.tbrand::placeholder{color:var(--muted);font-style:normal;opacity:.8}
+.tcol{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;padding:3px 0}.tbrand{min-height:30px;padding:3px 10px;font-size:13px;color:var(--muted);background:transparent;border-color:var(--div)}.tbrand::placeholder{color:var(--muted);font-style:normal;opacity:.8}
 .tname{flex:1;min-width:0;min-height:38px;padding:6px 10px}.tname.off{color:var(--muted);padding:6px 4px;overflow-wrap:anywhere}
 .trow .sitem.on span{text-decoration:none;color:var(--ink)}.trow .sitem:not(.on) span{color:var(--muted)}
 .trow.tadd{padding:6px 4px 4px;border-top:1px solid var(--line);margin-top:2px}.trow.tadd .field{min-height:40px;padding:8px 10px}
@@ -396,8 +396,8 @@ label.f{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:60
 .sdayw .sday{position:absolute;inset:0;opacity:0;width:100%;height:100%;padding:0;border:0}.sdayw:has(.on){border-color:var(--me);background:var(--a-soft)}
 .sday-h{display:flex;align-items:center;justify-content:space-between;gap:8px}.dtrip{text-align:left;color:inherit;width:100%;display:flex;flex-direction:column;gap:6px}.sline-h{display:flex;justify-content:space-between;gap:8px}.sline span:last-child{color:var(--ink);font-weight:600}
 .sbest{color:var(--b)!important;font-weight:600}.stop{color:var(--warn)!important;font-weight:600}
-.tqty{flex:none;width:74px;min-height:38px;padding:6px 3px;text-align:center;color:var(--amt);background:var(--amt-soft);border-color:transparent;font-weight:600}
-.tprice{flex:none;width:76px;min-height:38px;padding:6px 10px;text-align:right;color:var(--cash);background:var(--cash-soft);border-color:transparent;font-weight:600}.tqty::placeholder,.tprice::placeholder{color:var(--muted);font-weight:400;opacity:.8}
+.tqty{flex:none;width:74px;min-height:38px;padding:6px 6px;text-align:center;color:var(--ink);font-variant-numeric:tabular-nums}
+.tprice{flex:none;width:76px;min-height:38px;padding:6px 10px;text-align:right;color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}.tqty::placeholder,.tprice::placeholder{color:var(--muted);font-weight:400;opacity:.8}
 .bdate{flex:none;width:auto;min-height:36px;padding:5px 8px;border-radius:10px;border:1.5px solid var(--line);background:var(--surface);font-size:14px;color:var(--ink)}
 .cycard{display:flex;flex-direction:column;gap:14px;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:14px}
 .cyslide{display:flex;align-items:center;gap:10px;font-size:20px}.cyslide input{flex:1;accent-color:var(--me);height:28px}
@@ -1560,8 +1560,8 @@ function drawTrip(){const box=$('tripBody'),c=tripCands(),t=TR.id&&S.trips[TR.id
   const addLine=el('div',{class:'trow tadd'},nx,el('div',{class:'taddr'},nq,np,el('button',{type:'button',class:'btn ghost small',text:'Add',onclick:addX})));
   const dl=(id,l)=>el('datalist',{id},l.map(v=>el('option',{value:v})));
   const scan=window.kkScan&&!t?el('label',{class:'scanbtn'+(TR.scanning?' busy':'')},el('b',{text:TR.scanning?'⏳':'📷'}),
-      el('span',{},TR.scanning?'Reading the receipt…':'Scan a receipt',el('small',{text:TR.scanning?'This takes a few seconds':'Photo or screenshot. You check everything before saving.'})),
-      TR.scanning?null:el('input',{type:'file',accept:'image/*',onchange:e=>{const f=e.target.files&&e.target.files[0];if(f)scanReceipt(f);}})):null;
+      el('span',{},TR.scanning?'Reading the receipt…':'Scan a receipt',el('small',{text:TR.scanning?'This takes a few seconds':'Photo, screenshot or PDF. You check everything before saving.'})),
+      TR.scanning?null:el('input',{type:'file',accept:'image/*,application/pdf,.pdf',onchange:e=>{const f=e.target.files&&e.target.files[0];if(f)scanReceipt(f);}})):null;
   box.replaceChildren(...[dl('dlNames',knownNames()),dl('dlBrands',brandsFor('').all),el('h2',{text:t?'Shop trip':'Log a shop trip'}),scan,
     el('div',{class:'r'},el('label',{class:'f'},'Shop',el('input',{class:'field',placeholder:'Rimi, Lidl…',value:TR.store,maxlength:'40',oninput:e=>TR.store=e.target.value})),
       el('label',{class:'f'},'Total',el('input',{class:'field tprice tot',inputmode:'text',enterkeyhint:'done',autocomplete:'off',placeholder:'€ 20 or 12.5+3',value:TR.total,oninput:e=>TR.total=e.target.value}))),
@@ -1578,7 +1578,10 @@ async function shrinkImage(file,max=1600){const url=URL.createObjectURL(file);tr
   const k=Math.min(1,max/Math.max(img.naturalWidth,img.naturalHeight)),c=document.createElement('canvas');c.width=Math.round(img.naturalWidth*k);c.height=Math.round(img.naturalHeight*k);
   c.getContext('2d').drawImage(img,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.85).split(',')[1];}finally{URL.revokeObjectURL(url);}}
 async function scanReceipt(file){TR.scanning=true;drawTrip();
-  try{const r=await window.kkScan(await shrinkImage(file),'image/jpeg',knownNames().slice(0,300),{style:S.cfg.scanStyle||'simple',rules:S.cfg.scanRules||''});
+  try{const pdf=file.type==='application/pdf'||/\.pdf$/i.test(file.name||'');
+    if(pdf&&file.size>6e6){toast('That PDF is too big. Try a screenshot of the receipt instead.',true);return;}
+    const data=pdf?await new Promise((ok,no)=>{const fr=new FileReader();fr.onload=()=>ok(String(fr.result).split(',')[1]);fr.onerror=no;fr.readAsDataURL(file);}):await shrinkImage(file);
+    const r=await window.kkScan(data,pdf?'application/pdf':'image/jpeg',knownNames().slice(0,300),{style:S.cfg.scanStyle||'simple',rules:S.cfg.scanRules||''});
     if(r.store&&!TR.store.trim())TR.store=r.store;if(r.date&&r.date<=today())TR.date=r.date;if(r.total)TR.total=String(r.total);
     for(const x of r.items||[])TR.extra.push({t:x.name,price:x.price!=null?String(x.price):'',qty:x.amount||'',brand:x.brand||'',sale:!!x.discount});
     toast((r.items||[]).length?'Read '+r.items.length+' items. Check them, then save.':'Could not find items on that photo. Try a sharper one.');}

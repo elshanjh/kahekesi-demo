@@ -163,7 +163,7 @@ exports.onReminder = onDocumentWritten('reminders/{id}', async ev => {
 
 // Reads a photo of a shop receipt with Gemini and returns the shop, day, total and items.
 // Only signed-in people on the allow list can call it. The key lives in functions/.env, written at deploy time.
-const RECEIPT_PROMPT = `You read photos of supermarket receipts, mostly from Estonia (Rimi, Coop, Maxima, Lidl, Prisma, Selver, Depo).
+const RECEIPT_PROMPT = `You read supermarket receipts (photos, screenshots or PDFs), mostly from Estonia (Rimi, Coop, Maxima, Lidl, Prisma, Selver, Depo).
 Return the shop name (short, like "Rimi"), the purchase date as YYYY-MM-DD, the total paid in euros, and every product line.
 For each product: a short, clean name in English, translated from Estonian or any other language. NAMESTYLE
 Expand cut-off words, drop codes, sizes and percent signs from the name.
@@ -190,7 +190,7 @@ exports.scanReceipt = onCall({memory: '512MiB', timeoutSeconds: 90}, async req =
   const own = typeof rules === 'string' ? rules.replace(/[\r\n]+/g, ' / ').trim().slice(0, 500) : '';
   const prompt = RECEIPT_PROMPT.replace('NAMESTYLE', nameStyle) + (own ? '\nThe household wants these naming rules. Follow them, they come before everything else about names: ' + own : '') + (known.length ? '\nThe household already uses these product names. When a line is the same kind of product, use that exact name instead of a new one: ' + known.map(n => '"' + n + '"').join(', ') + '.' : '');
   if (typeof image !== 'string' || image.length > 9e6) throw new HttpsError('invalid-argument', 'image');
-  const body = {contents: [{parts: [{inline_data: {mime_type: /^image\/(jpeg|png|webp)$/.test(mime) ? mime : 'image/jpeg', data: image}}, {text: prompt}]}],
+  const body = {contents: [{parts: [{inline_data: {mime_type: /^(image\/(jpeg|png|webp)|application\/pdf)$/.test(mime) ? mime : 'image/jpeg', data: image}}, {text: prompt}]}],
     generationConfig: {temperature: 0, responseMimeType: 'application/json', responseSchema: RECEIPT_SCHEMA}};
   // Model names change over time, so try the configured one first, then others. If Gemini rejects the strict format, ask again without it.
   const models = [...new Set([process.env.GEMINI_MODEL, 'gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.0-flash'].filter(Boolean))];
