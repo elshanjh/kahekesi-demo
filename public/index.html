@@ -386,6 +386,7 @@ label.f{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:60
 .scanbtn{position:relative;display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:var(--r);border:1.5px dashed var(--both);background:var(--both-soft);color:var(--ink);font-weight:600;cursor:pointer}
 .scanbtn>b{font-size:24px}.scanbtn>span{display:flex;flex-direction:column}.scanbtn small{font-weight:400;font-size:13px;color:var(--muted)}
 .scanbtn input{position:absolute;inset:0;opacity:0;cursor:pointer}.scanbtn.busy{border-style:solid;opacity:.85}
+.scanerr{display:flex;align-items:flex-start;gap:10px;padding:12px 12px 12px 14px;border-radius:var(--r);background:var(--warn-soft);color:var(--ink);border:1px solid var(--warn);font-size:15px;font-weight:500;line-height:1.4}.scanerr>span{flex:1;min-width:0}.scanerr .x{flex:none;margin:-4px -2px 0 0}
 .tadd{flex-direction:column;align-items:stretch;gap:6px}.taddr{display:flex;gap:6px;align-items:center}.taddr .tqty,.taddr .tprice{flex:1;width:auto;min-width:0}.taddr .btn{flex:none}.tprice.tot{width:100%;flex:none}
 .sres{display:flex;flex-direction:column;gap:8px}.sres:empty{display:none}
 .sgroup{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
@@ -1524,7 +1525,7 @@ function tripsSection(){const cur=today().slice(0,7),ym=ui.tripMonth||cur,all=Ob
     el('p',{class:'empty',text:all.length?'No shop trips in '+ymLabel(ym)+'.':'Log a trip to keep what you bought and what it cost.'}),
     moreBtn(l,3,'tripsAll'));}
 const TR={id:null,who:'a',date:'',store:'',total:'',sel:{},price:{},qty:{},name:{},brand:{},sale:{},extra:[]};
-function openTrip(id){const t=id&&S.trips[id];TR.id=id||null;TR.sel={};TR.price={};TR.qty={};TR.name={};TR.brand={};TR.sale={};TR.extra=[];TR.who=(t&&t.who)||ui.me;
+function openTrip(id){const t=id&&S.trips[id];TR.id=id||null;TR.scanErr='';TR.sel={};TR.price={};TR.qty={};TR.name={};TR.brand={};TR.sale={};TR.extra=[];TR.who=(t&&t.who)||ui.me;
   if(t){TR.date=ymd(new Date(t.at));TR.store=t.store||'';TR.total=t.total?String(Math.round(t.total*100)/100):'';for(const x of t.items||[]){TR.sel[x.id]=true;if(x.price)TR.price[x.id]=String(x.price);if(x.qty)TR.qty[x.id]=String(x.qty);if(x.brand)TR.brand[x.id]=x.brand;if(x.sale)TR.sale[x.id]=true;}}
   else{TR.date=today();TR.store='';TR.total='';for(const it of vis())if(it.kind==='shopping'&&it.done&&!it.tripId&&(it.doneAt||0)>Date.now()-3*864e5)TR.sel[it.id]=true;}
   show('tripSheet');drawTrip();}
@@ -1562,7 +1563,8 @@ function drawTrip(){const box=$('tripBody'),c=tripCands(),t=TR.id&&S.trips[TR.id
   const scan=window.kkScan&&!t?el('label',{class:'scanbtn'+(TR.scanning?' busy':'')},el('b',{text:TR.scanning?'⏳':'📷'}),
       el('span',{},TR.scanning?'Reading the receipt…':'Scan a receipt',el('small',{text:TR.scanning?'This takes a few seconds':'Photo, screenshot or PDF. You check everything before saving.'})),
       TR.scanning?null:el('input',{type:'file',accept:'image/*,application/pdf,.pdf',onchange:e=>{const f=e.target.files&&e.target.files[0];if(f)scanReceipt(f);}})):null;
-  box.replaceChildren(...[dl('dlNames',knownNames()),dl('dlBrands',brandsFor('').all),el('h2',{text:t?'Shop trip':'Log a shop trip'}),scan,
+  const scanErr=TR.scanErr&&!t?el('div',{class:'scanerr',role:'alert'},el('b',{text:'⚠️'}),el('span',{text:TR.scanErr}),el('button',{type:'button',class:'x','aria-label':'Hide this message',text:'×',onclick:()=>{TR.scanErr='';drawTrip();}})):null;
+  box.replaceChildren(...[dl('dlNames',knownNames()),dl('dlBrands',brandsFor('').all),el('h2',{text:t?'Shop trip':'Log a shop trip'}),scan,scanErr,
     el('div',{class:'r'},el('label',{class:'f'},'Shop',el('input',{class:'field',placeholder:'Rimi, Lidl…',value:TR.store,maxlength:'40',oninput:e=>TR.store=e.target.value})),
       el('label',{class:'f'},'Total',el('input',{class:'field tprice tot',inputmode:'text',enterkeyhint:'done',autocomplete:'off',placeholder:'€ 20 or 12.5+3',value:TR.total,oninput:e=>TR.total=e.target.value}))),
     el('label',{class:'f'},'Who bought it',el('div',{class:'seg'},['a','b'].map(p=>el('button',{type:'button','aria-pressed':String(TR.who===p),text:name(p),onclick:()=>{TR.who=p;drawTrip();}})))),
@@ -1577,18 +1579,18 @@ $('tripBody').addEventListener('change',e=>{const f=e.target;if(!f.classList||!f
 async function shrinkImage(file,max=1600){const url=URL.createObjectURL(file);try{const img=await new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=url;});
   const k=Math.min(1,max/Math.max(img.naturalWidth,img.naturalHeight)),c=document.createElement('canvas');c.width=Math.round(img.naturalWidth*k);c.height=Math.round(img.naturalHeight*k);
   c.getContext('2d').drawImage(img,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.85).split(',')[1];}finally{URL.revokeObjectURL(url);}}
-async function scanReceipt(file){TR.scanning=true;drawTrip();
+async function scanReceipt(file){TR.scanning=true;TR.scanErr='';drawTrip();
   try{const pdf=file.type==='application/pdf'||/\.pdf$/i.test(file.name||'');
-    if(pdf&&file.size>6e6){toast('That PDF is too big. Try a screenshot of the receipt instead.',true);return;}
+    if(pdf&&file.size>6e6){TR.scanErr='That PDF is too big. Try a screenshot of the receipt instead.';return;}
     const data=pdf?await new Promise((ok,no)=>{const fr=new FileReader();fr.onload=()=>ok(String(fr.result).split(',')[1]);fr.onerror=no;fr.readAsDataURL(file);}):await shrinkImage(file);
     const r=await window.kkScan(data,pdf?'application/pdf':'image/jpeg',knownNames().slice(0,300),{style:S.cfg.scanStyle||'simple',rules:S.cfg.scanRules||''});
     if(r.store&&!TR.store.trim())TR.store=r.store;if(r.date&&r.date<=today())TR.date=r.date;if(r.total)TR.total=String(r.total);
     for(const x of r.items||[])TR.extra.push({t:x.name,price:x.price!=null?String(x.price):'',qty:x.amount||'',brand:x.brand||'',sale:!!x.discount});
-    toast((r.items||[]).length?'Read '+r.items.length+' items. Check them, then save.':'Could not find items on that photo. Try a sharper one.');}
+    if((r.items||[]).length)toast('Read '+r.items.length+' items. Check them, then save.');else TR.scanErr='No items found on that receipt. Try a sharper photo, or a screenshot from the store app.';}
   catch(e){const m=String(e&&e.message||''),c=String(e&&e.code||'').replace('functions/','');
     const why={'no-key':'Receipt scanning is not set up yet.',busy:'Too many scans right now. Try again in a minute.','api-off':'The Gemini API is switched off for this key. Turn on "Generative Language API" in Google Cloud.',
       'bad-key':'Google says the Gemini key is not valid. Check the GEMINI_API_KEY secret.','key-blocked':'Google refused the Gemini key (it may be limited to other APIs).','no-model':'No Gemini model answered. The model name may have changed.',overloaded:'Gemini is overloaded right now. Try again in a minute.'}[m];
-    toast(why||('Could not read the receipt ('+(m&&m!==c?m:c||'unknown')+'). Try again, or type it in.'),true);}
+    TR.scanErr=why||('Could not read the receipt ('+(m&&m!==c?m:c||'unknown')+'). Try again, or type it in.');}
   finally{TR.scanning=false;if(!$('tripSheet').hidden)drawTrip();}}
 const SCANEX={simple:'Like "Yoghurt", "Pizza", "Juice", "Cheese". Flavour and size are left out, the brand goes in the brand box.',detailed:'Like "Peach-papaya yoghurt", "Three-cheese pizza", "Lemon juice".'};
 function drawScanSet(){const st=S.cfg.scanStyle||'simple';seg('scanStyle',st);$('scanEx').textContent=SCANEX[st];$('scanRules').value=S.cfg.scanRules||'';}
