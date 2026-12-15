@@ -149,7 +149,7 @@ async function enter(user) {
   window.kkOwner = role === 'owner';
   window.kkEmail = email;
   window.kkSignOut = () => signOut(auth).then(() => location.reload(), () => location.reload());
-  if (config.scan) window.kkScan = (image, mime, names, opts) => httpsCallable(getFunctions(app, config.fnRegion || 'europe-west1'), 'scanReceipt', {timeout: 95000})({image, mime, names, style: opts && opts.style, rules: opts && opts.rules}).then(r => r.data);
+  if (config.scan) window.kkScan = (image, mime, names, opts) => httpsCallable(getFunctions(app, config.fnRegion || 'europe-west1'), 'scanReceipt', {timeout: 125000})({image, mime, names, style: opts && opts.style, rules: opts && opts.rules}).then(r => r.data);
   setDoc(doc(fs, 'users', uid), {email, me, updatedAt: Date.now()}, {merge: true}).catch(() => {});
   onSnapshot(doc(fs, 'config', 'main'), s => {
     const c = s.exists() ? s.data() : {};

@@ -1589,7 +1589,7 @@ async function scanReceipt(file){TR.scanning=true;TR.scanErr='';drawTrip();
     if((r.items||[]).length)toast('Read '+r.items.length+' items. Check them, then save.');else TR.scanErr='No items found on that receipt. Try a sharper photo, or a screenshot from the store app.';}
   catch(e){const m=String(e&&e.message||''),c=String(e&&e.code||'').replace('functions/','');
     const why={'no-key':'Receipt scanning is not set up yet.',busy:'Too many scans right now. Try again in a minute.','api-off':'The Gemini API is switched off for this key. Turn on "Generative Language API" in Google Cloud.',
-      'bad-key':'Google says the Gemini key is not valid. Check the GEMINI_API_KEY secret.','key-blocked':'Google refused the Gemini key (it may be limited to other APIs).','no-model':'No Gemini model answered. The model name may have changed.',overloaded:'Gemini is overloaded right now. Try again in a minute.'}[m];
+      'bad-key':'Google says the Gemini key is not valid. Check the GEMINI_API_KEY secret.','key-blocked':'Google refused the Gemini key (it may be limited to other APIs).','no-model':'No Gemini model answered. The model name may have changed.',overloaded:'Gemini is overloaded right now. Try again in a minute.',slow:'Gemini took too long to answer. Try again in a minute.',unreadable:'Gemini answered, but not in a form the app understands. Try again.'}[m];
     TR.scanErr=why||('Could not read the receipt ('+(m&&m!==c?m:c||'unknown')+'). Try again, or type it in.');}
   finally{TR.scanning=false;if(!$('tripSheet').hidden)drawTrip();}}
 const SCANEX={simple:'Like "Yoghurt", "Pizza", "Juice", "Cheese". Flavour and size are left out, the brand goes in the brand box.',detailed:'Like "Peach-papaya yoghurt", "Three-cheese pizza", "Lemon juice".'};

@@ -176,7 +176,14 @@ const RECEIPT_SCHEMA = {type: 'OBJECT', properties: {
   items: {type: 'ARRAY', items: {type: 'OBJECT', properties: {
     name: {type: 'STRING'}, brand: {type: 'STRING'}, amount: {type: 'STRING'}, price: {type: 'NUMBER'}, discount: {type: 'BOOLEAN'}}, required: ['name']}}},
   required: ['items']};
-exports.scanReceipt = onCall({memory: '512MiB', timeoutSeconds: 90}, async req => {
+exports.scanReceipt = onCall({memory: '512MiB', timeoutSeconds: 120}, async req => {
+  try { return await scanReceipt(req); } catch (e) {
+    if (e instanceof HttpsError) throw e;
+    logger.error('scanReceipt crashed', {e: String(e && e.stack || e)});
+    throw new HttpsError('unavailable', 'crash: ' + String(e && e.message || e).slice(0, 80));
+  }
+});
+async function scanReceipt(req) {
   const email = req.auth && req.auth.token && req.auth.token.email;
   if (!email || !(await db.doc('allow/' + email.toLowerCase()).get()).exists) throw new HttpsError('permission-denied', 'Not allowed');
   const key = process.env.GEMINI_API_KEY;
@@ -191,25 +198,29 @@ exports.scanReceipt = onCall({memory: '512MiB', timeoutSeconds: 90}, async req =
   const prompt = RECEIPT_PROMPT.replace('NAMESTYLE', nameStyle) + (own ? '\nThe household wants these naming rules. Follow them, they come before everything else about names: ' + own : '') + (known.length ? '\nThe household already uses these product names. When a line is the same kind of product, use that exact name instead of a new one: ' + known.map(n => '"' + n + '"').join(', ') + '.' : '');
   if (typeof image !== 'string' || image.length > 9e6) throw new HttpsError('invalid-argument', 'image');
   const body = {contents: [{parts: [{inline_data: {mime_type: /^(image\/(jpeg|png|webp)|application\/pdf)$/.test(mime) ? mime : 'image/jpeg', data: image}}, {text: prompt}]}],
-    generationConfig: {temperature: 0, responseMimeType: 'application/json', responseSchema: RECEIPT_SCHEMA}};
+    generationConfig: {temperature: 0, responseMimeType: 'application/json', responseSchema: RECEIPT_SCHEMA, thinkingConfig: {thinkingBudget: 0}}};
   // Model names change over time, so try the configured one first, then others. If Gemini rejects the strict format, ask again without it.
   const models = [...new Set([process.env.GEMINI_MODEL, 'gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.0-flash'].filter(Boolean))];
   const ask = async (m, strict) => {
     const b = strict ? body : {contents: body.contents, generationConfig: {temperature: 0, responseMimeType: 'application/json'}};
     if (!strict) b.contents = [{parts: [body.contents[0].parts[0], {text: prompt + '\nAnswer only with JSON: {"store":"","date":"YYYY-MM-DD","total":0,"items":[{"name":"","brand":"","amount":"","price":0,"discount":false}]}'}]}];
-    return fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', {
-      method: 'POST', headers: {'Content-Type': 'application/json', 'x-goog-api-key': key}, body: JSON.stringify(b)});
+    // Each call gets its own time limit, so retries never run past the function's own limit.
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 35e3);
+    try {
+      return await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', {
+        method: 'POST', headers: {'Content-Type': 'application/json', 'x-goog-api-key': key}, body: JSON.stringify(b), signal: ctl.signal});
+    } finally { clearTimeout(timer); }
   };
   let out = null, why = 'no-model';
   // Gemini is often briefly overloaded (503) on the free tier: wait and try again, then move on to the next model.
   const wait = ms => new Promise(ok => setTimeout(ok, ms)), started = Date.now();
   outer: for (const m of models) for (const strict of [true, false]) {
-    if (Date.now() - started > 70e3) break outer;
+    if (Date.now() - started > 75e3) { if (why === 'no-model') why = 'slow'; break outer; }
     let r;
     for (let tries = 0; ; tries++) {
-      try { r = await ask(m, strict); } catch (e) { why = 'network'; logger.warn('gemini fetch failed', {m, e: String(e)}); r = null; }
+      try { r = await ask(m, strict); } catch (e) { why = e && e.name === 'AbortError' ? 'slow' : 'network'; logger.warn('gemini fetch failed', {m, e: String(e)}); r = null; }
       const again = !r || r.status >= 500 || r.status === 429;
-      if (!again || tries >= 2 || Date.now() - started > 60e3) break;
+      if (!again || tries >= 2 || Date.now() - started > 55e3) break;
       await wait(1500 * (tries + 1));
     }
     if (!r) continue outer;
@@ -231,11 +242,12 @@ exports.scanReceipt = onCall({memory: '512MiB', timeoutSeconds: 90}, async req =
   if (!out) throw new HttpsError('unavailable', why);
   const num = v => { const n = Number(v); return isFinite(n) && n > 0 && n < 10000 ? Math.round(n * 100) / 100 : null; };
   const str = (v, n) => typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, n) : '';
+  if (!out || typeof out !== 'object') throw new HttpsError('unavailable', 'unreadable');
   const date = /^\d{4}-\d{2}-\d{2}$/.test(out.date || '') && new Date(out.date + 'T12:00:00Z') <= new Date(Date.now() + 864e5) ? out.date : null;
   const items = (Array.isArray(out.items) ? out.items : []).slice(0, 120).map(x => ({
     name: str(x.name, 60), brand: str(x.brand, 40), amount: str(x.amount, 20), price: num(x.price), discount: !!x.discount})).filter(x => x.name);
   return {store: str(out.store, 40), date, total: num(out.total), items};
-});
+}
 
 exports.onWish = onDocumentWritten('wishes/{id}', async ev => {
   const b = ev.data.before.exists ? ev.data.before.data() : null;
