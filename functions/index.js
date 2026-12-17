@@ -4,6 +4,7 @@
 const {onDocumentWritten, onDocumentCreated} = require('firebase-functions/v2/firestore');
 const {onSchedule} = require('firebase-functions/v2/scheduler');
 const {onCall, HttpsError} = require('firebase-functions/v2/https');
+const Anthropic = require('@anthropic-ai/sdk');
 const {setGlobalOptions, logger} = require('firebase-functions/v2');
 const {initializeApp} = require('firebase-admin/app');
 const {getFirestore} = require('firebase-admin/firestore');
@@ -171,6 +172,11 @@ the brand if it is printed, the amount as one of: a count like "2", a weight or 
 the final price paid for that line in euros after any discount on it, and discount true if the line had a discount, sale or loyalty price.
 Put bottle deposits (pant, pandipakend) as their own line named "Bottle deposit". Leave out payment, change, VAT, loyalty points and card lines.
 Use a dot for decimals. If something is not readable, leave it out rather than guess.`;
+// The same shape in JSON Schema form for Claude's structured output.
+const CLAUDE_SCHEMA = {type: 'object', additionalProperties: false, required: ['store', 'date', 'total', 'items'], properties: {
+  store: {type: 'string'}, date: {type: 'string'}, total: {type: 'number'},
+  items: {type: 'array', items: {type: 'object', additionalProperties: false, required: ['name', 'brand', 'amount', 'price', 'discount'], properties: {
+    name: {type: 'string'}, brand: {type: 'string'}, amount: {type: 'string'}, price: {type: 'number'}, discount: {type: 'boolean'}}}}}};
 const RECEIPT_SCHEMA = {type: 'OBJECT', properties: {
   store: {type: 'STRING'}, date: {type: 'STRING'}, total: {type: 'NUMBER'},
   items: {type: 'ARRAY', items: {type: 'OBJECT', properties: {
@@ -183,12 +189,27 @@ exports.scanReceipt = onCall({memory: '512MiB', timeoutSeconds: 120}, async req 
     throw new HttpsError('unavailable', 'crash: ' + String(e && e.message || e).slice(0, 80));
   }
 });
+// Claude reads receipts when ANTHROPIC_API_KEY is set; Gemini is the fallback. "compare" runs both Claude models side by side.
+const CLAUDE_MODELS = {best: 'claude-opus-5-5', cheap: 'claude-haiku-5-5'};
 async function scanReceipt(req) {
   const email = req.auth && req.auth.token && req.auth.token.email;
   if (!email || !(await db.doc('allow/' + email.toLowerCase()).get()).exists) throw new HttpsError('permission-denied', 'Not allowed');
-  const key = process.env.GEMINI_API_KEY;
-  if (!key) throw new HttpsError('failed-precondition', 'no-key');
-  const {image, mime, names, style, rules} = req.data || {};
+  const {image, mime, names, style, rules, reader, compare} = req.data || {};
+  if (typeof image !== 'string' || image.length > 9e6) throw new HttpsError('invalid-argument', 'image');
+  const type = /^(image\/(jpeg|png|webp)|application\/pdf)$/.test(mime) ? mime : 'image/jpeg';
+  const prompt = receiptPrompt(names, style, rules);
+  if (process.env.ANTHROPIC_API_KEY) {
+    if (compare) {
+      const run = async k => { const t = Date.now(); try { return Object.assign(cleanReceipt(await claudeRead(CLAUDE_MODELS[k], image, type, prompt)), {ms: Date.now() - t}); }
+        catch (e) { return {error: e instanceof HttpsError ? e.message : 'failed', ms: Date.now() - t}; } };
+      const [cheap, best] = await Promise.all([run('cheap'), run('best')]);
+      return {compare: true, cheap, best};
+    }
+    return cleanReceipt(await claudeRead(CLAUDE_MODELS[reader] || CLAUDE_MODELS.best, image, type, prompt));
+  }
+  return cleanReceipt(await geminiRead(image, type, prompt));
+}
+function receiptPrompt(names, style, rules) {
   // The names this couple already uses, so the same product keeps the same name in their lists and reports.
   const known = (Array.isArray(names) ? names : []).filter(n => typeof n === 'string').map(n => n.replace(/[\r\n"]/g, ' ').trim().slice(0, 40)).filter(Boolean).slice(0, 300);
   const nameStyle = style === 'detailed'
@@ -196,8 +217,37 @@ async function scanReceipt(req) {
     : 'Use the plain product type only, without flavour, variety, fat percent or size (for example "Jogurt virsiku-papaia Gefilus" becomes "Yoghurt" with brand "Gefilus", "Kolme juustu pitsa" becomes "Pizza", "ÕUN GRANNY SMITH KG" becomes "Apples"). Put the brand or maker in brand (like "Pepsi", "Gefilus", "Põltsamaa", "Nestle").';
   const own = typeof rules === 'string' ? rules.replace(/[\r\n]+/g, ' / ').trim().slice(0, 500) : '';
   const prompt = RECEIPT_PROMPT.replace('NAMESTYLE', nameStyle) + (own ? '\nThe household wants these naming rules. Follow them, they come before everything else about names: ' + own : '') + (known.length ? '\nThe household already uses these product names. When a line is the same kind of product, use that exact name instead of a new one: ' + known.map(n => '"' + n + '"').join(', ') + '.' : '');
-  if (typeof image !== 'string' || image.length > 9e6) throw new HttpsError('invalid-argument', 'image');
-  const body = {contents: [{parts: [{inline_data: {mime_type: /^(image\/(jpeg|png|webp)|application\/pdf)$/.test(mime) ? mime : 'image/jpeg', data: image}}, {text: prompt}]}],
+  return prompt;
+}
+async function claudeRead(model, image, type, prompt) {
+  const client = new Anthropic({apiKey: process.env.ANTHROPIC_API_KEY, timeout: 80e3, maxRetries: 2});
+  const source = {type: 'base64', media_type: type, data: image};
+  const params = {model, max_tokens: 8000, output_config: {effort: 'low', format: {type: 'json_schema', schema: CLAUDE_SCHEMA}},
+    messages: [{role: 'user', content: [type === 'application/pdf' ? {type: 'document', source} : {type: 'image', source}, {type: 'text', text: prompt}]}]};
+  // Opus may hand a request it declines to the fallback model; Haiku has no server-side fallback.
+  if (model === CLAUDE_MODELS.best) Object.assign(params, {betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default'});
+  let msg;
+  try { msg = await client.beta.messages.create(params); }
+  catch (e) {
+    logger.warn('claude error', {model, status: e && e.status, type: e && e.error && e.error.error && e.error.error.type});
+    if (e instanceof Anthropic.AuthenticationError) throw new HttpsError('unavailable', 'bad-key');
+    if (e instanceof Anthropic.PermissionDeniedError) throw new HttpsError('unavailable', 'key-blocked');
+    if (e instanceof Anthropic.NotFoundError) throw new HttpsError('unavailable', 'no-model');
+    if (e instanceof Anthropic.RateLimitError) throw new HttpsError('unavailable', 'busy');
+    if (e instanceof Anthropic.OverloadedError || e instanceof Anthropic.InternalServerError) throw new HttpsError('unavailable', 'overloaded');
+    if (e instanceof Anthropic.APIConnectionTimeoutError) throw new HttpsError('unavailable', 'slow');
+    if (e instanceof Anthropic.APIError && e.status === 402) throw new HttpsError('unavailable', 'no-credit');
+    if (e instanceof Anthropic.APIError) throw new HttpsError('unavailable', 'claude-' + (e.status || 'error'));
+    throw e;
+  }
+  if (msg.stop_reason === 'refusal') throw new HttpsError('unavailable', 'refused');
+  const txt = msg.content.filter(b => b.type === 'text').map(b => b.text).join('');
+  try { return JSON.parse(txt); } catch (e) { logger.warn('claude answer not json', {model, stop: msg.stop_reason}); throw new HttpsError('unavailable', 'unreadable'); }
+}
+async function geminiRead(image, type, prompt) {
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) throw new HttpsError('failed-precondition', 'no-key');
+  const body = {contents: [{parts: [{inline_data: {mime_type: type, data: image}}, {text: prompt}]}],
     generationConfig: {temperature: 0, responseMimeType: 'application/json', responseSchema: RECEIPT_SCHEMA, thinkingConfig: {thinkingBudget: 0}}};
   // Model names change over time, so try the configured one first, then others. If Gemini rejects the strict format, ask again without it.
   const models = [...new Set([process.env.GEMINI_MODEL, 'gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.0-flash'].filter(Boolean))];
@@ -240,6 +290,9 @@ async function scanReceipt(req) {
     catch (e) { why = 'unreadable'; logger.warn('gemini answer not json', {m, strict, finish: c && c.finishReason, t: txt.slice(0, 300)}); if (!strict) break outer; }
   }
   if (!out) throw new HttpsError('unavailable', why);
+  return out;
+}
+function cleanReceipt(out) {
   const num = v => { const n = Number(v); return isFinite(n) && n > 0 && n < 10000 ? Math.round(n * 100) / 100 : null; };
   const str = (v, n) => typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, n) : '';
   if (!out || typeof out !== 'object') throw new HttpsError('unavailable', 'unreadable');

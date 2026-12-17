@@ -386,6 +386,9 @@ label.f{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:60
 .scanbtn{position:relative;display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:var(--r);border:1.5px dashed var(--both);background:var(--both-soft);color:var(--ink);font-weight:600;cursor:pointer}
 .scanbtn>b{font-size:24px}.scanbtn>span{display:flex;flex-direction:column}.scanbtn small{font-weight:400;font-size:13px;color:var(--muted)}
 .scanbtn input{position:absolute;inset:0;opacity:0;cursor:pointer}.scanbtn.busy{border-style:solid;opacity:.85}
+.cmpbtn{position:relative;align-self:flex-start;margin-top:8px}.cmpbtn input{position:absolute;inset:0;opacity:0}
+.cmpgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.cmpcol{display:flex;flex-direction:column;gap:4px;padding:10px;border:1px solid var(--edge);border-radius:12px;background:var(--surface);font-size:13px;min-width:0}
+.cmpcol small{color:var(--muted)}.cmpi{display:flex;justify-content:space-between;gap:6px;border-top:1px solid var(--div);padding-top:4px}.cmpi span:first-child{min-width:0;overflow-wrap:anywhere}
 .scanerr{display:flex;align-items:flex-start;gap:10px;padding:12px 12px 12px 14px;border-radius:var(--r);background:var(--warn-soft);color:var(--ink);border:1px solid var(--warn);font-size:15px;font-weight:500;line-height:1.4}.scanerr>span{flex:1;min-width:0}.scanerr .x{flex:none;margin:-4px -2px 0 0}
 .tadd{flex-direction:column;align-items:stretch;gap:6px}.taddr{display:flex;gap:6px;align-items:center}.taddr .tqty,.taddr .tprice{flex:1;width:auto;min-width:0}.taddr .btn{flex:none}.tprice.tot{width:100%;flex:none}
 .sres{display:flex;flex-direction:column;gap:8px}.sres:empty{display:none}
@@ -572,6 +575,10 @@ label.f{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:60
       <div class="acts"><button class="btn" id="setSave">Save names</button></div>
     </div>
     <div class="sgrp" data-g="scan" hidden>
+      <div id="scanReaderBox" class="fl" hidden>Reader<div class="seg" id="scanReader"><button type="button" data-v="best">Best · Opus</button><button type="button" data-v="cheap">Cheap · Haiku</button></div>
+        <p class="hint" style="margin:0">Opus reads hard receipts best, a few cents each. Haiku is about 20 times cheaper. Compare them on one of your receipts:</p>
+        <label class="btn ghost small cmpbtn">Compare both on a receipt<input type="file" accept="image/*,application/pdf,.pdf" id="scanCmpFile"></label>
+        <div id="scanCmp"></div></div>
       <label class="f">Names for scanned items<div class="seg" id="scanStyle"><button type="button" data-v="simple">Simple</button><button type="button" data-v="detailed">Detailed</button></div></label>
       <p class="hint" id="scanEx" style="margin:0"></p>
       <label class="f">Your own rules<textarea class="field" id="scanRules" maxlength="500" rows="4" placeholder="Sodas and colas: call them Drink, keep the brand.&#10;Any cheese: Cheese.&#10;Bottle deposits: leave out."></textarea></label>
@@ -1583,19 +1590,31 @@ async function scanReceipt(file){TR.scanning=true;TR.scanErr='';drawTrip();
   try{const pdf=file.type==='application/pdf'||/\.pdf$/i.test(file.name||'');
     if(pdf&&file.size>6e6){TR.scanErr='That PDF is too big. Try a screenshot of the receipt instead.';return;}
     const data=pdf?await new Promise((ok,no)=>{const fr=new FileReader();fr.onload=()=>ok(String(fr.result).split(',')[1]);fr.onerror=no;fr.readAsDataURL(file);}):await shrinkImage(file);
-    const r=await window.kkScan(data,pdf?'application/pdf':'image/jpeg',knownNames().slice(0,300),{style:S.cfg.scanStyle||'simple',rules:S.cfg.scanRules||''});
+    const r=await window.kkScan(data,pdf?'application/pdf':'image/jpeg',knownNames().slice(0,300),{style:S.cfg.scanStyle||'simple',rules:S.cfg.scanRules||'',reader:S.cfg.scanReader||'best'});
     if(r.store&&!TR.store.trim())TR.store=r.store;if(r.date&&r.date<=today())TR.date=r.date;if(r.total)TR.total=String(r.total);
     for(const x of r.items||[])TR.extra.push({t:x.name,price:x.price!=null?String(x.price):'',qty:x.amount||'',brand:x.brand||'',sale:!!x.discount});
     if((r.items||[]).length)toast('Read '+r.items.length+' items. Check them, then save.');else TR.scanErr='No items found on that receipt. Try a sharper photo, or a screenshot from the store app.';}
   catch(e){const m=String(e&&e.message||''),c=String(e&&e.code||'').replace('functions/','');
     const why={'no-key':'Receipt scanning is not set up yet.',busy:'Too many scans right now. Try again in a minute.','api-off':'The Gemini API is switched off for this key. Turn on "Generative Language API" in Google Cloud.',
-      'bad-key':'Google says the Gemini key is not valid. Check the GEMINI_API_KEY secret.','key-blocked':'Google refused the Gemini key (it may be limited to other APIs).','no-model':'No Gemini model answered. The model name may have changed.',overloaded:'Gemini is overloaded right now. Try again in a minute.',slow:'Gemini took too long to answer. Try again in a minute.',unreadable:'Gemini answered, but not in a form the app understands. Try again.'}[m];
+      'bad-key':window.kkClaude?'The Claude key is not valid. Check the ANTHROPIC_API_KEY secret.':'Google says the Gemini key is not valid. Check the GEMINI_API_KEY secret.','key-blocked':window.kkClaude?'The Claude key is not allowed to do this.':'Google refused the Gemini key (it may be limited to other APIs).','no-model':'The reader model was not found. The model name may have changed.',overloaded:(window.kkClaude?'Claude':'Gemini')+' is overloaded right now. Try again in a minute.','no-credit':'The Claude account is out of credit. Add some under Billing in the Claude Console.',refused:'The reader declined this file. Try a photo of the receipt instead.',slow:'The reader took too long to answer. Try again in a minute.',unreadable:'The reader answered, but not in a form the app understands. Try again.'}[m];
     TR.scanErr=why||('Could not read the receipt ('+(m&&m!==c?m:c||'unknown')+'). Try again, or type it in.');}
   finally{TR.scanning=false;if(!$('tripSheet').hidden)drawTrip();}}
 const SCANEX={simple:'Like "Yoghurt", "Pizza", "Juice", "Cheese". Flavour and size are left out, the brand goes in the brand box.',detailed:'Like "Peach-papaya yoghurt", "Three-cheese pizza", "Lemon juice".'};
-function drawScanSet(){const st=S.cfg.scanStyle||'simple';seg('scanStyle',st);$('scanEx').textContent=SCANEX[st];$('scanRules').value=S.cfg.scanRules||'';}
+function drawScanSet(){const st=S.cfg.scanStyle||'simple';seg('scanStyle',st);$('scanReaderBox').hidden=!window.kkClaude;seg('scanReader',S.cfg.scanReader||'best');$('scanEx').textContent=SCANEX[st];$('scanRules').value=S.cfg.scanRules||'';}
 $('scanStyle').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;seg('scanStyle',b.dataset.v);$('scanEx').textContent=SCANEX[b.dataset.v];});
-$('scanSave').onclick=()=>{saveCfg({scanStyle:seg('scanStyle')||'simple',scanRules:$('scanRules').value.trim().slice(0,500)});toast('Saved. Next scans follow it.');setGroup(null);};
+$('scanReader').addEventListener('click',e=>{const b=e.target.closest('button');if(b)seg('scanReader',b.dataset.v);});
+// Compare: one receipt through both Claude models, results next to each other. Nothing is saved.
+async function scanFileData(file){const pdf=file.type==='application/pdf'||/\.pdf$/i.test(file.name||'');
+  if(pdf&&file.size>6e6)throw new Error('too-big');
+  return {pdf,data:pdf?await new Promise((ok,no)=>{const fr=new FileReader();fr.onload=()=>ok(String(fr.result).split(',')[1]);fr.onerror=no;fr.readAsDataURL(file);}):await shrinkImage(file)};}
+$('scanCmpFile').onchange=async e=>{const f=e.target.files&&e.target.files[0];e.target.value='';if(!f)return;const box=$('scanCmp');box.replaceChildren(el('p',{class:'hint',text:'Reading with both… this takes a little while.'}));
+  try{const {pdf,data}=await scanFileData(f);const r=await window.kkScan(data,pdf?'application/pdf':'image/jpeg',knownNames().slice(0,300),{style:seg('scanStyle')||'simple',rules:$('scanRules').value.trim(),compare:true});
+    const col=(title,x)=>el('div',{class:'cmpcol'},el('b',{text:title}),x.error?el('p',{class:'hint',text:'Failed: '+x.error}):el('div',{},
+      el('small',{text:(x.ms/1000).toFixed(1)+' s · '+(x.store||'?')+' · '+(x.date||'no date')+' · total '+(x.total!=null?eur(x.total):'?')+' · items add up to '+eur((x.items||[]).reduce((n,i)=>n+(i.price||0),0))}),
+      ...(x.items||[]).map(i=>el('div',{class:'cmpi'},el('span',{text:i.name+(i.brand?' · '+i.brand:'')+(i.amount?' · '+i.amount:'')}),el('span',{text:(i.discount?'🏷️ ':'')+(i.price!=null?eur(i.price):'–')})))));
+    box.replaceChildren(el('div',{class:'cmpgrid'},col('Haiku (cheap)',r.cheap||{}),col('Opus (best)',r.best||{})));}
+  catch(err){box.replaceChildren(el('p',{class:'hint',text:'Could not compare ('+String(err&&err.message||'error')+').'}));}};
+$('scanSave').onclick=()=>{saveCfg({scanReader:seg('scanReader')||'best',scanStyle:seg('scanStyle')||'simple',scanRules:$('scanRules').value.trim().slice(0,500)});toast('Saved. Next scans follow it.');setGroup(null);};
 async function saveTrip(){const c=tripCands(),chosen=c.filter(it=>TR.sel[it.id]);
   {const v=$('trNew')&&$('trNew').value.trim();if(v)TR.extra.push({t:v,price:$('trNewP').value,qty:$('trNewQ')?$('trNewQ').value.trim():''});}
   if(!chosen.length&&!TR.extra.length&&!money(TR.total)){toast('Pick what you bought or type the total.');return;}

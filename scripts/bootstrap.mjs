@@ -114,11 +114,13 @@ const conf = {apiKey: cfg.apiKey, authDomain: cfg.authDomain || PID + '.firebase
   messagingSenderId: cfg.messagingSenderId, appId: cfg.appId};
 if (process.env.VAPID_KEY) conf.vapidKey = process.env.VAPID_KEY;
 conf.fnRegion = REGION;
-if (process.env.GEMINI_API_KEY) conf.scan = true;
+if (process.env.GEMINI_API_KEY || process.env.ANTHROPIC_API_KEY) conf.scan = true;
+if (process.env.ANTHROPIC_API_KEY) conf.claude = true;
 writeFileSync('public/firebase-config.js', '// Written by scripts/bootstrap.mjs at deploy time.\nexport default ' + JSON.stringify(conf, null, 2) + ';\n');
 const clean = v => String(v || '').replace(/[\r\n]/g, '').trim();
 writeFileSync('functions/.env', 'FN_REGION=' + REGION + '\n' +
   (process.env.GEMINI_API_KEY ? 'GEMINI_API_KEY=' + clean(process.env.GEMINI_API_KEY) + '\n' : '') +
+  (process.env.ANTHROPIC_API_KEY ? 'ANTHROPIC_API_KEY=' + clean(process.env.ANTHROPIC_API_KEY) + '\n' : '') +
   (process.env.GEMINI_MODEL ? 'GEMINI_MODEL=' + clean(process.env.GEMINI_MODEL) + '\n' : ''));
 const url = 'https://' + host;
 console.log('App URL: ' + url);
