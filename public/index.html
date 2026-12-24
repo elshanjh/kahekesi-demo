@@ -1592,7 +1592,13 @@ async function scanReceipt(file){TR.scanning=true;TR.scanErr='';drawTrip();
     const data=pdf?await new Promise((ok,no)=>{const fr=new FileReader();fr.onload=()=>ok(String(fr.result).split(',')[1]);fr.onerror=no;fr.readAsDataURL(file);}):await shrinkImage(file);
     const r=await window.kkScan(data,pdf?'application/pdf':'image/jpeg',knownNames().slice(0,300),{style:S.cfg.scanStyle||'simple',rules:S.cfg.scanRules||'',reader:S.cfg.scanReader||'best'});
     if(r.store&&!TR.store.trim())TR.store=r.store;if(r.date&&r.date<=today())TR.date=r.date;if(r.total)TR.total=String(r.total);
-    for(const x of r.items||[])TR.extra.push({t:x.name,price:x.price!=null?String(x.price):'',qty:x.amount||'',brand:x.brand||'',sale:!!x.discount});
+    // The receipt decides what is in the trip: a scanned line that matches something ticked on the list fills that item in,
+    // ticked items not on the receipt are left out (they stay bought), and the rest are added as new lines.
+    if((r.items||[]).length){const norm=v=>String(v||'').toLowerCase().trim().replace(/(es|s)$/,''),cands=tripCands().filter(it=>!it.tripId||it.tripId===TR.id),used=new Set();
+      for(const it of cands)TR.sel[it.id]=false;
+      for(const x of r.items){const m=cands.find(it=>!used.has(it.id)&&norm(TR.name[it.id]||it.text)===norm(x.name));
+        if(m){used.add(m.id);TR.sel[m.id]=true;TR.price[m.id]=x.price!=null?String(x.price):'';TR.qty[m.id]=x.amount||'';TR.brand[m.id]=x.brand||'';TR.sale[m.id]=!!x.discount;}
+        else TR.extra.push({t:x.name,price:x.price!=null?String(x.price):'',qty:x.amount||'',brand:x.brand||'',sale:!!x.discount});}}
     if((r.items||[]).length)toast('Read '+r.items.length+' items. Check them, then save.');else TR.scanErr='No items found on that receipt. Try a sharper photo, or a screenshot from the store app.';}
   catch(e){const m=String(e&&e.message||''),c=String(e&&e.code||'').replace('functions/','');
     const why={'no-key':'Receipt scanning is not set up yet.',busy:'Too many scans right now. Try again in a minute.','api-off':'The Gemini API is switched off for this key. Turn on "Generative Language API" in Google Cloud.',
